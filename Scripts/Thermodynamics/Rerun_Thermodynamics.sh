@@ -8,9 +8,18 @@
 set -euo pipefail
 
 # --- Group contribution -----------------------------------------------------
-# Jankowski 2008 group energies via MFAToolkit, under Chris Henry's Convention A
-# (H+ = -9.5 kcal/mol, H included in compound dGf). Inputs are the four
-# MolAnalysis tables in Biochemistry/Thermodynamics/ModelSEED/.
+# Jankowski 2008 group energies via MFAToolkit's WebGCM mode ("WebGC"), under
+# Chris Henry's Convention A (H+ = -9.5 kcal/mol, H included in compound dGf).
+# Run_WebGC.py REGENERATES the table from the current compound structures
+# (compound_*.json SMILES -> SDF -> mfatoolkit WebGCM -> ModelSEED_GroupContribution.tsv);
+# it needs MFATOOLKIT_DIR with bin/mfatoolkit built and is skipped with a
+# warning when the binary is absent. The two updaters below then ingest the
+# fresh table into the JSON.
+if [ -n "${MFATOOLKIT_DIR:-}" ] || [ -x /scratch/seaver/Claude_Projects/MSD_Structures/MFAToolkit/bin/mfatoolkit ]; then
+    ./Run_WebGC.py
+else
+    echo "SKIP: MFAToolkit binary not found; ingesting the committed GC table unchanged"
+fi
 ./Update_Compound_GroupContribution_Energies.py
 ./Update_Reaction_GroupContribution_Energies.py
 
