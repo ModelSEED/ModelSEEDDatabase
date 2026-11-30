@@ -1091,7 +1091,10 @@ def process(source, version, ph, limit=0, cxcalc="cxcalc"):
     if audited:
         written = {r[0]: r[4] for r in out_rows if r[1] == "SMILE"}
         audit, mismatches = [], 0
+        overrides = Site_pKa_Overrides.charge_overrides()
         for eid, (cls, tgt) in sorted(audited.items()):
+            # a per-compound charge override supersedes the 23.4 target
+            tgt = overrides.get((source, eid), tgt)
             got = written.get(eid)
             ok = got is not None and str(got) == str(tgt)
             if not ok:
