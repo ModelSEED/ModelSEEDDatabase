@@ -15,8 +15,9 @@ set -euo pipefail
 # it needs MFATOOLKIT_DIR with bin/mfatoolkit built and is skipped with a
 # warning when the binary is absent. The two updaters below then ingest the
 # fresh table into the JSON.
-if [ -n "${MFATOOLKIT_DIR:-}" ] || [ -x /scratch/seaver/Claude_Projects/MSD_Structures/MFAToolkit/bin/mfatoolkit ]; then
-    ./Run_WebGC.py
+MFA_DEFAULT="${MFATOOLKIT_DIR:-/scratch/seaver/Claude_Projects/MSD_Structures/MFAToolkit}"
+if [ -n "${MFATOOLKIT_DIR:-}" ] || [ -x "$MFA_DEFAULT/bin/mfatoolkit" ]; then
+    ./Run_WebGC.py --mfa-dir "$MFA_DEFAULT"
 else
     echo "SKIP: MFAToolkit binary not found; ingesting the committed GC table unchanged"
 fi

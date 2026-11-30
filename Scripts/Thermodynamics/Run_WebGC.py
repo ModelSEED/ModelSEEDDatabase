@@ -44,7 +44,9 @@ def build_sdf(workdir, smi_max):
     from rdkit import Chem
     from rdkit.Chem import AllChem
     from rdkit import RDLogger
+    from rdkit.Chem.MolStandardize import rdMolStandardize
     RDLogger.DisableLog("rdApp.*")
+    uncharger = rdMolStandardize.Uncharger()
 
     sdf_path = os.path.join(workdir, "all_compounds.sdf")
     manifest_path = os.path.join(workdir, "all_compounds.ids")
@@ -69,6 +71,16 @@ def build_sdf(workdir, smi_max):
                 if mol is None:
                     skipped["bad_smiles"].append(cid)
                     continue
+                # Feed MFAToolkit the NEUTRAL form, in memory only (the compound
+                # record keeps its pH-7 form). The Jankowski group parameters are
+                # fitted on neutral structures and the toolkit derives charge from
+                # valence, so a charged input would be decomposed as a different
+                # microspecies; pH 7 is carried by the H+ = -9.5 Convention A
+                # anchor at reaction level, exactly as the 2020 pipeline did.
+                try:
+                    mol = uncharger.uncharge(mol)
+                except Exception:
+                    pass
                 try:
                     mol = Chem.AddHs(mol)
                     AllChem.Compute2DCoords(mol)
@@ -132,7 +144,9 @@ def main():
     while rows and (rows[-1].startswith("Error reading") or rows[-1] == ""):
         rows.pop()
     if len(rows) != len(manifest):
-        print(f"WARN: {len(rows)} output rows vs {len(manifest)} input ids", file=sys.stderr)
+        raise SystemExit(f"WebGCM output has {len(rows)} rows but the SDF manifest has "
+                         f"{len(manifest)} ids; refusing to zip-misalign energies onto "
+                         f"compounds. Re-run or inspect {raw_tsv}")
 
     skipped_by_id = {}
     for k, v in skipped.items():
@@ -148,21 +162,27 @@ def main():
         w.writerow(["compound_id", "status", "dg_kcal_per_mol", "dgerr_kcal_per_mol",
                     "charge", "formula", "groups", "note"])
         for cid, row in zip(manifest, rows):
+            # WebGCM emits 7 ';' fields:
+            #   energy;uncertainty;groups;charge_from_groups;charge_from_input;formula;notes
+            # The groups field ends in the group-determined charge as its last
+            # '|'-segment (e.g. '...|heteroaromatic:2|-3'), so charge comes from
+            # there, not from parts[3] (which is the input-file charge, always 0).
+            # WebGCM data rows have 6 ';' fields: the header's "charge from
+            # groups" is merged into the groups field as its trailing '|'-segment.
+            #   energy;uncertainty;groups|groupcharge;input_charge;formula;notes
             parts = row.split(";")
             energy = parts[0] if parts else ""
+            groups = parts[2] if len(parts) > 2 else ""
+            charge = groups.rsplit("|", 1)[-1] if "|" in groups else (parts[3] if len(parts) > 3 else "")
+            formula = parts[4] if len(parts) > 4 else ""
+            note = ";".join(parts[5:]) if len(parts) > 5 else ""
             try:
                 float(energy)
                 status, dg, dge = "ok", energy, parts[1] if len(parts) > 1 else ""
-                groups = parts[2] if len(parts) > 2 else ""
-                charge = parts[3] if len(parts) > 3 else ""
-                formula = parts[5] if len(parts) > 5 else ""
-                note = ";".join(parts[6:]) if len(parts) > 6 else ""
             except ValueError:
                 status, dg, dge = "no_groups", "", ""
-                groups = parts[2] if len(parts) > 2 else ""
-                charge = parts[3] if len(parts) > 3 else ""
-                formula = parts[5] if len(parts) > 5 else ""
-                note = row
+                if note == "":
+                    note = row
             w.writerow([cid, status, dg, dge, charge, formula, groups, note])
         # compounds skipped at SDF build time still get a row so the table is
         # one-row-per-compound
