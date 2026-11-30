@@ -319,7 +319,8 @@ def allowlist():
 # one unit off. reweighted_major honors these after summing per charge: a
 # compound listed here forces the winning net charge to charge_target.
 # 2026-11-29: C13748 (eudistomin D, phenoxide + ring [nH+]), C17208 (NeoSTX,
-# double guanidinium), CPD-7668 (alopexil, pteridine diamine), CPD-21576
+# double guanidinium), CPD-7668 (minoxidil, a 2,4-diaminopyrimidine 3-oxide: pKa ~4.6, so
+# its target is 0, not 23.4's +1), CPD-21576
 # (anhydrovinblastine radical, quaternary N+ plus indole/tertiary amine).
 # All four are reaction-free in the current database (verified 2026-11-29),
 # so this is a structure-record fix only.
