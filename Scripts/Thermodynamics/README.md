@@ -371,3 +371,17 @@ should produce no diff:
 
 That script documents the full order, including the canonical-field steps that
 are deliberately **not** run while those fields are being retired.
+
+The tail of the pipeline is grading, and it has three distinct stages that must
+run in this order (2026-11-30: running only the first and third left
+`thermo-evidence` stale for 4,852 reactions while `reversibility` was fresh):
+
+1. `SourceGrading/grade_thermo_sources.py` — writes `results/thermo_grades/*.tsv`
+   (needs a pandas-2 env; pandas 3 fails calibration with "all NA values").
+2. `Apply_Evidence_Grades_And_Recommendation.py` — applies those grades to the
+   reaction JSON's `thermo-evidence` field.
+3. `Promote_Graded_Direction_to_Canonical.py` — sets canonical `reversibility`
+   from the graded best source; then `../Biochemistry/Reprint_Biochemistry.py`
+   re-renders the derived equation/definition arrows (they embed the direction
+   arrow; skipping the reprint leaves stale arrows — verify with
+   `Check_Database_Consistency.py`).
