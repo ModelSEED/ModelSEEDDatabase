@@ -56,6 +56,16 @@ CONVENTION_A_ANCHORS = [
 compounds_helper = Compounds()
 gc, gc_charge = th.parse_modelseed_gc_table(
     th.thermo_path('ModelSEED', 'ModelSEED_GroupContribution.tsv'))
+# formula column of the GC table, for the heavy-atom guard in resolve()
+_gc_formula = {}
+with open(th.thermo_path('ModelSEED', 'ModelSEED_GroupContribution.tsv')) as _fh:
+    for _line in _fh:
+        if _line.startswith('#'):
+            continue
+        _p = _line.split('\t')
+        if len(_p) > 5 and _p[0].startswith('cpd'):
+            _gc_formula[_p[0]] = _p[5]
+_rec_formula = {c['id']: c.get('formula') for c in compounds_helper.loadCompounds().values()}
 # Convention A proton shift: move each GC energy from the group-implied
 # species onto the record's protonation state via the H+ anchor:
 #   dGf_record = dGf_GC + 9.5 * (charge_GC - charge_record)   [kcal/mol]
@@ -64,6 +74,24 @@ gc, gc_charge = th.parse_modelseed_gc_table(
 # -> -5.33, matching eQuilibrator -4.05 within GC's sigma.
 HPLUS_DGF = -9.5
 _rec_charge = {c['id']: c.get('charge') for c in compounds_helper.loadCompounds().values()}
+
+
+def _elem_counts(formula):
+    import re
+    return {e: int(n or 1) for e, n in re.findall(r"([A-Z][a-z]?)(\d*)", formula or "")}
+
+
+def _heavy_match(cpd):
+    """True when the GC table formula and the record formula agree on heavy
+    atoms and dH == dq (the charge difference is purely protons)."""
+    row = _gc_formula.get(cpd)
+    rec = _rec_formula.get(cpd)
+    if row is None or rec is None:
+        return False
+    eg, er = _elem_counts(row), _elem_counts(rec)
+    if {e: n for e, n in eg.items() if e != "H"} != {e: n for e, n in er.items() if e != "H"}:
+        return False
+    return (eg.get("H", 0) - er.get("H", 0)) == (int(float(gc_charge.get(cpd, 0))) - int(_rec_charge.get(cpd, 0)))
 
 # Every compound MFAToolkit was RUN on, whatever the outcome. parse_modelseed_
 # gc_table() returns status==ok rows only, so it cannot distinguish "declined"
@@ -99,7 +127,13 @@ def resolve(cpd, stype, structure, aliases):
         dg, dge = gc[cpd]
         q_gc = gc_charge.get(cpd)
         q_rec = _rec_charge.get(cpd)
-        if q_gc is not None and q_rec is not None and q_gc != int(q_rec):
+        # Apply the proton shift ONLY when the GC species and the record share
+        # the same heavy atoms and dH == dq (one H+ per unit of charge). Salt
+        # records (counterion in the record formula but not the GC formula,
+        # e.g. cpd00194) have a spurious charge difference that is not protons;
+        # shifting those by 9.5*dq is wrong, so they keep the raw GC value.
+        if q_gc is not None and q_rec is not None and q_gc != int(q_rec) \
+                and _heavy_match(cpd):
             dg = round(float(dg) - HPLUS_DGF * (q_gc - int(q_rec)), 2)
         return [dg, dge]
     if cpd in SUBMITTED:
