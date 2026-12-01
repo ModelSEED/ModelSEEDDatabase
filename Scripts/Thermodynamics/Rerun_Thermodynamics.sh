@@ -26,6 +26,9 @@ fi
 # NOTE: the GC compound ingest shifts each dGf onto the record protonation state
 # using the compound's charge column (Convention A H+ anchor), so any upstream
 # structure/charge change requires re-running the GC ingest above before grading.
+# The same holds for changes to the ingest LOGIC itself (e.g. the heavy-atom
+# guard added 2026-12-01): the JSON is only rewritten when these two updaters
+# run, so a logic change without a re-run leaves stale values in the records.
 
 # NOTE: this script is the INGEST stage. It reads committed tables under
 # Biochemistry/Thermodynamics/ and writes them into the JSON. It does NOT
