@@ -54,8 +54,16 @@ CONVENTION_A_ANCHORS = [
 ]
 
 compounds_helper = Compounds()
-gc = th.parse_modelseed_gc_table(
+gc, gc_charge = th.parse_modelseed_gc_table(
     th.thermo_path('ModelSEED', 'ModelSEED_GroupContribution.tsv'))
+# Convention A proton shift: move each GC energy from the group-implied
+# species onto the record's protonation state via the H+ anchor:
+#   dGf_record = dGf_GC + 9.5 * (charge_GC - charge_record)   [kcal/mol]
+# (one H+ per unit of charge difference; the small pKa term is inside GC's
+# own error bar). Verified on rxn00001: PPi q_GC=-2 vs record -3 -> dGr +4.18
+# -> -5.33, matching eQuilibrator -4.05 within GC's sigma.
+HPLUS_DGF = -9.5
+_rec_charge = {c['id']: c.get('charge') for c in compounds_helper.loadCompounds().values()}
 
 # Every compound MFAToolkit was RUN on, whatever the outcome. parse_modelseed_
 # gc_table() returns status==ok rows only, so it cannot distinguish "declined"
@@ -88,7 +96,12 @@ def resolve(cpd, stype, structure, aliases):
     #   submitted but declined       -> SENTINEL (GC ran and could not finish)
     #   never submitted              -> None, write nothing
     if cpd in gc:
-        return gc[cpd]
+        dg, dge = gc[cpd]
+        q_gc = gc_charge.get(cpd)
+        q_rec = _rec_charge.get(cpd)
+        if q_gc is not None and q_rec is not None and q_gc != int(q_rec):
+            dg = round(float(dg) - HPLUS_DGF * (q_gc - int(q_rec)), 2)
+        return [dg, dge]
     if cpd in SUBMITTED:
         return list(th.DEFAULT_DG_DGE)
     return None
