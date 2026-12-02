@@ -7,11 +7,15 @@ overridable — set these instead of editing the scripts:
 
 | Variable | Used by | Purpose |
 |---|---|---|
-| `EQUILIBRATOR_DIR` | `Thermodynamics/Pipeline/regenerate.sh`, `export_structures.sh` | eQuilibrator working tree (cache + params) |
+| `EQUILIBRATOR_DIR` | `Thermodynamics/Pipeline/*`, `export_structures.sh`, `ProtonationEvidence/*` | eQuilibrator working tree (cache + params) |
 | `MFATOOLKIT_DIR` | `Thermodynamics/Run_WebGC.py`, `Rerun_Thermodynamics.sh` | MFAToolkit checkout with `bin/mfatoolkit` built |
-| `MSD_ROOT` / `MSD_WORKDIR` | various curation scripts | ModelSEEDDatabase checkout root |
+| `MSDB_ROOT` | `Thermodynamics/SourceGrading/*` | ModelSEEDDatabase checkout root (defaults to this repository) |
+| `MSD_WORKDIR` | `Thermodynamics/ProtonationEvidence/paths.py` | scratch directory holding the pKa-experiment tables |
+| `OPENTECR_SOURCE` | `SourceGrading/build_opentecr_comparison.py` | openTECR `TECRDB.csv` |
+| `BASIC_BIOCHEM_DATA` | `Thermodynamics/Pipeline/modelseed_pkas.py` | Alberty `BasicBiochemData3.m` |
 | `CXCALC_BIN` / `MARVIN_LIB` | `Scripts/Structures/Run_Marvin_*.py` | Marvin cxcalc binary / jars |
 | `SITE_OVERRIDE_TARGETS` | `Site_pKa_Overrides.py` | allow-list TSV override |
+| `SITE_OVERRIDE_CHARGE_OVERRIDES` | `Site_pKa_Overrides.py` | per-compound charge-override TSV |
 
 We've developed a small python library for loading and manipulating
 the biochemistry database according to our needs and we written a set
