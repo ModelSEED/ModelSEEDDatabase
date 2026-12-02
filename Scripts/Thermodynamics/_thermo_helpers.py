@@ -187,10 +187,13 @@ def parse_modelseed_gc_table(path):
 
     Keyed by our own id there is exactly one structure per compound, so there
     is nothing to average and no alias spread to inflate. Returns
-    ``{cpd: [dg, dge]}`` over ``status == ok`` rows only, 2-decimal formatted
-    to match the other parsers.
+    ``({cpd: [dg, dge]}, {cpd: charge_gc})`` over ``status == ok`` rows only,
+    2-decimal formatted to match the other parsers. ``charge_gc`` is the
+    group-implied charge (the groups field's trailing segment), used by the
+    caller to shift the energy onto the record's protonation state under
+    Convention A.
     """
-    out = {}
+    out, qc = {}, {}
     with open(path) as fh:
         first = fh.readline()
         if not first.startswith('#'):
@@ -201,9 +204,10 @@ def parse_modelseed_gc_table(path):
             try:
                 out[row['compound_id']] = fmt_dg_dge(row['dg_kcal_per_mol'],
                                                      row['dgerr_kcal_per_mol'])
+                qc[row['compound_id']] = int(float(row['charge']))
             except (KeyError, TypeError, ValueError):
                 continue
-    return out
+    return out, qc
 
 
 def parse_modelseed_energy_table(path, id_col, dg_col, err_col,

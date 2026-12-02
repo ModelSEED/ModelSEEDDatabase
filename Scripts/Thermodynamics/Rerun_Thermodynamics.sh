@@ -8,11 +8,27 @@
 set -euo pipefail
 
 # --- Group contribution -----------------------------------------------------
-# Jankowski 2008 group energies via MFAToolkit, under Chris Henry's Convention A
-# (H+ = -9.5 kcal/mol, H included in compound dGf). Inputs are the four
-# MolAnalysis tables in Biochemistry/Thermodynamics/ModelSEED/.
+# Jankowski 2008 group energies via MFAToolkit's WebGCM mode ("WebGC"), under
+# Chris Henry's Convention A (H+ = -9.5 kcal/mol, H included in compound dGf).
+# Run_WebGC.py REGENERATES the table from the current compound structures
+# (compound_*.json SMILES -> SDF -> mfatoolkit WebGCM -> ModelSEED_GroupContribution.tsv);
+# it needs MFATOOLKIT_DIR with bin/mfatoolkit built and is skipped with a
+# warning when the binary is absent. The two updaters below then ingest the
+# fresh table into the JSON.
+MFA_DEFAULT="${MFATOOLKIT_DIR:-/scratch/seaver/Claude_Projects/MSD_Structures/MFAToolkit}"
+if [ -n "${MFATOOLKIT_DIR:-}" ] || [ -x "$MFA_DEFAULT/bin/mfatoolkit" ]; then
+    ./Run_WebGC.py --mfa-dir "$MFA_DEFAULT"
+else
+    echo "SKIP: MFAToolkit binary not found; ingesting the committed GC table unchanged"
+fi
 ./Update_Compound_GroupContribution_Energies.py
 ./Update_Reaction_GroupContribution_Energies.py
+# NOTE: the GC compound ingest shifts each dGf onto the record protonation state
+# using the compound's charge column (Convention A H+ anchor), so any upstream
+# structure/charge change requires re-running the GC ingest above before grading.
+# The same holds for changes to the ingest LOGIC itself (e.g. the heavy-atom
+# guard added 2026-12-01): the JSON is only rewritten when these two updaters
+# run, so a logic change without a re-run leaves stale values in the records.
 
 # NOTE: this script is the INGEST stage. It reads committed tables under
 # Biochemistry/Thermodynamics/ and writes them into the JSON. It does NOT
@@ -70,9 +86,27 @@ set -euo pipefail
 # existing canonical deltag, so on a database that already has one it is close
 # to a no-op.
 
+# --- Source grading ----------------------------------------------------------
+# grade_thermo_sources.py writes results/thermo_grades/{source_grades.tsv,
+# reaction_grades.tsv} (needs a pandas-2 env; pandas 3 breaks its calibration
+# step with "Encountered all NA values"). MUST run before the two apply steps
+# below: they read those TSVs.
+./SourceGrading/grade_thermo_sources.py
+
+# --- Apply grades to the reaction JSON ---------------------------------------
+# Apply_Evidence_Grades_And_Recommendation.py writes the thermo-evidence field
+# from source_grades.tsv + reaction_grades.tsv. It is a SEPARATE step from
+# promotion: skipping it leaves thermo-evidence stale while reversibility is
+# fresh (observed 2026-11-30: 4,852 grade / 866 source mismatches at bd81a372).
+./Apply_Evidence_Grades_And_Recommendation.py
+
 # --- Canonical reversibility from the graded recommendation -----------------
 # Requires grade_thermo_sources.py to have run first: it reads best_source per
 # reaction from results/thermo_grades/. Supersedes the two
 # Estimate_Reaction_Reversibility.py passes, which picked a source by fixed
-# precedence and so could contradict the grading.
+# precedence and so could contradict the grading. MUST run after the apply
+# step above, and after Reprint_Biochemistry.py the derived equation/definition
+# arrows are re-rendered from the new reversibility (see
+# Promote_Graded_Direction_to_Canonical.py's docstring).
 ./Promote_Graded_Direction_to_Canonical.py
+../Biochemistry/Reprint_Biochemistry.py
