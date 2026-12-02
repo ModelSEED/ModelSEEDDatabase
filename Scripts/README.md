@@ -1,5 +1,18 @@
 # ModelSEED Biochemistry Database Script Environment
 
+## Environment variables
+
+A few scripts default to paths under `/scratch/seaver/...` but all of them are
+overridable — set these instead of editing the scripts:
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `EQUILIBRATOR_DIR` | `Thermodynamics/Pipeline/regenerate.sh`, `export_structures.sh` | eQuilibrator working tree (cache + params) |
+| `MFATOOLKIT_DIR` | `Thermodynamics/Run_WebGC.py`, `Rerun_Thermodynamics.sh` | MFAToolkit checkout with `bin/mfatoolkit` built |
+| `MSD_ROOT` / `MSD_WORKDIR` | various curation scripts | ModelSEEDDatabase checkout root |
+| `CXCALC_BIN` / `MARVIN_LIB` | `Scripts/Structures/Run_Marvin_*.py` | Marvin cxcalc binary / jars |
+| `SITE_OVERRIDE_TARGETS` | `Site_pKa_Overrides.py` | allow-list TSV override |
+
 We've developed a small python library for loading and manipulating
 the biochemistry database according to our needs and we written a set
 of scripts that uses the library for our needs.

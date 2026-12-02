@@ -24,6 +24,16 @@ THE RULE. One mechanism now produces both:
 
 This deliberately supersedes the 2020 canonical semantics. The effect on
 downstream models is to be quantified separately.
+
+DERIVED FIELDS. `reversibility` is the source of truth for the direction
+arrows embedded in `equation`, `definition` and `code` (rendered by
+BiochemPy.Reactions.rebuildReaction). This script writes ONLY the
+`reversibility` field -- after running it, you MUST re-run
+Scripts/Biochemistry/Reprint_Biochemistry.py so the derived strings are
+re-rendered, and then Check_Database_Consistency.py to verify
+(arrow-matches-reversibility). Skipping the reprint leaves thousands of
+stale arrows (2,614 drifted reactions on 2026-11-29 after a grading
+promotion changed 3,380 reversibility fields).
 """
 import sys, os, csv, json
 sys.path.append('../../Libs/Python/')
