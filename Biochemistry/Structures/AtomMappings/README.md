@@ -236,27 +236,89 @@ Recovering the *genuine* pairs inside a chain needs RDT's AAM numbers,
 which `all_mapping.txt` no longer carries. That requires a fixed
 `run_rdt.sh` and an RDT rerun, not a smarter filter here.
 
+### Mislabelled 2026-11 reruns and the injectivity check (2026-12-04)
+
+The reruns shipped in `b35b2b62`, `b6fb5f24`, `f01e904d` and `5b64c572`
+paired atoms by AAM number (correct in intent), but their runner read each
+atom's element and AAM number from a running counter instead of from the
+InChI-ordered molfile line. Atoms were therefore labelled in molfile order,
+with the per-element counter restarting at every element change. RDT's own
+mappings were correct; the labels were not.
+
+Every row was individually well-formed, so the row-level filter accepted
+them and the `clean` tag rose. Example, `rxn00191` (2-oxoglutarate +
+alanine ⇌ pyruvate + glutamate): 2-oxoglutarate C#1 is mapped to all three
+pyruvate carbons.
+
+Scale, defined as **reactions failing the injectivity check below** (all
+elements, equivalence sets compared as units, stoichiometric multiplicity
+allowed), measured on raw `all_mapping.txt`:
+
+| raw file | reactions failing | fraction |
+|---|---:|---:|
+| v2.1.0 | 596 / 32,378 | 1.84% |
+| 2026-11 reruns (`origin/dev` at `a9189ce6`) | 22,108 / 30,946 | 71.44% |
+
+Other counts circulating for the same defect measure different things: 59%
+counts carbon only, ignores set-notation rows and reads the filtered
+`all_mapping_no_problem.txt`; 75% counts all elements without the
+equivalence-set and multiplicity allowances. Quote the table above.
+
+Fixes:
+
+- `Scripts/Structures/RDT/run_rdt_aam_pairing.sh` is the corrected, tracked
+  runner (AAM pairing, labels read from line `$rdt_line`, per-reaction
+  degeneracy rejection). `--relabel-only` re-derives `mapping.txt` from a
+  saved `ECBLAST_smiles_AAM.rxn`, so the November outputs can be repaired
+  without rerunning RDT.
+- `Scripts/Structures/RDT/assemble_mappings.sh` assembles the per-reaction
+  `mapping.txt` files into `all_mapping.txt` (the assembly part of upstream
+  `unite_and_filter_mappings.sh` only — that script's filtering is superseded
+  by `Rebuild_AtomMappings_from_raw.py`).
+- `Rebuild_AtomMappings_from_raw.py` checks injectivity per reaction,
+  allowing for equivalence sets and stoichiometric multiplicity, and
+  **refuses to write output** if more than 10% of reactions fail (default
+  `--max-degenerate-fraction 0.10`; v2.1.0 sits at 1.84%, the defect at
+  71.44%).
+
+Injectivity cannot detect a mislabelling that happens to be a consistent
+permutation (about half of the November reactions that pass it are still
+wrong). Any regeneration must also be checked against an independent decode
+of RDT's output on a reaction panel, and against the previous mappings for
+reactions whose structures did not change.
+
 ## Provenance and regeneration
 
 - Tool: Reaction Decoder Tool v4.0.0 (Rahman et al.)
-- Wrapper: <https://github.com/sebahu/UniversalRDT/tree/main/ModelSEED>
-- Runtime: ~3 days on an 8-core machine
-- Per-reaction timeout: 30s
-- Regeneration path:
-    1. Rerun `prepareRDT.sh` + `run_rdt.sh` + `unite_and_filter_mappings.sh`
-       in the source repo (Sebastian's local copy on this server is at
-       `/scratch/seaver/Claude_Projects/MSD_Structures/UniversalRDT/UniversalRDT/`
-       with the RDT jar prebuilt at
-       `../vendor/ReactionDecoder/target/rdt-4.0.0-jar-with-dependencies.jar`).
-       This produces the raw `all_mapping.txt` and Sebastian's own filtered
-       clean set.
-    2. Copy the raw `all_mapping.txt` (plus any refreshed metadata files) into
-       this directory. Ignore Sebastian's `all_mapping_no_problem.txt` and
-       `rxns_no_problems.txt` — the local filter regenerates them.
-    3. Rerun `Scripts/Structures/Rebuild_AtomMappings_from_raw.py` to
+- Wrapper: vendored upstream files in `Scripts/Structures/RDT/vendor/`
+  (source: <https://github.com/sebahu/UniversalRDT>); the supported scripts
+  are `Scripts/Structures/RDT/prepare_local.sh`, `run_rdt_aam_pairing.sh` and
+  `assemble_mappings.sh`. The vendored `prepareRDT.sh` (downloads from GitHub)
+  and `run_rdt.sh` (positional pairing) are not run directly.
+  See `Scripts/Structures/RDT/README.md` for the full procedure.
+- Runtime: ~3 days on an 8-core machine for a full RDT run
+- Per-reaction timeout: 900s in the supported runner
+  (`Scripts/Structures/RDT/run_rdt_aam_pairing.sh`, `RDT_TIMEOUT`); the vendored
+  upstream `run_rdt.sh` used 30s and is unsupported
+- Regeneration path (all steps in-repo, nothing downloaded):
+    1. `Scripts/Structures/RDT/prepare_local.sh <workdir>` (workdir outside
+       the repository) builds `reaction_intermediates/rxn*/` from this
+       working copy's `Unique_ModelSEED_Structures.txt` and `reaction_*.tsv`,
+       with obabel InChIKeys cached per SMILES.
+    2. Run `Scripts/Structures/RDT/run_rdt_aam_pairing.sh <folder>` per
+       reaction folder (or `--relabel-only` to repair saved RDT outputs).
+       Never use any other pairing loop -- see the 2026-12-04 section above.
+    3. `Scripts/Structures/RDT/assemble_mappings.sh reaction_intermediates
+       Biochemistry/Structures/AtomMappings/all_mapping.txt`
+    4. Rerun `Scripts/Structures/Rebuild_AtomMappings_from_raw.py` to
        produce `all_mapping_no_problem.txt` + `rxns_no_problems.txt` from
-       the raw file.
-    4. Rerun `Scripts/Structures/Populate_Atom_Mappings.py` to update the
+       the raw file. It exits without writing if the injectivity check fails
+       on more than 10% of reactions.
+    5. Validate before ingesting: decode a reaction panel independently
+       and diff carbon rows against the previous mappings for reactions whose
+       compound structures did not change. Large unexplained churn is a red
+       flag even when injectivity passes.
+    6. Rerun `Scripts/Structures/Populate_Atom_Mappings.py` to update the
        `atom_mapping` field on every `reaction_*.json`.
 
 ## Future work
@@ -264,9 +326,11 @@ which `all_mapping.txt` no longer carries. That requires a fixed
 - Fill the ~18K unmapable-because-no-SMILES gap by feeding placeholder
   structures where possible or documenting why (abstract compounds,
   polymers, etc.).
-- Fix `run_rdt.sh` to pair atoms by AAM number instead of by position, then
-  rerun RDT. This is the only way to recover the genuine pairs currently lost
-  inside run-on chains, and it also removes the cause rather than the symptom.
+- Regenerate the 2026-11 mappings with
+  `Scripts/Structures/RDT/run_rdt_aam_pairing.sh --relabel-only` over the
+  saved RDT outputs, validate as in step 5 above, and re-ingest. Until then
+  the shipped `atom_mapping` fields from `b35b2b62` onward should not be used
+  for atom-level tracing.
 - Contribute the row-level filter back to
   `unite_and_filter_mappings.sh` upstream so downstream consumers benefit
   without needing to run the local rebuild step.
