@@ -43,9 +43,10 @@
 #   * A compound without an AuxInfo /N: list is a single heavy atom; its one atom
 #     is line 1.
 #   * Any reaction whose output maps one atom to two different atoms of the same
-#     product compound is rejected here (mapping.txt is not written) unless that
-#     compound occurs more than once in the reaction; Rebuild_AtomMappings_from_raw.py
-#     enforces the same invariant again on the assembled file.
+#     partner compound is rejected here (mapping.txt is not written). Pairs that
+#     touch a compound occurring more than once in the reaction are exempt in
+#     both directions (2 Pi, 2 glyoxylate, ...); Rebuild_AtomMappings_from_raw.py
+#     enforces the invariant again on the assembled file.
 set -u
 
 folder=${1:?usage: run_rdt_aam_pairing.sh <reaction folder> [--relabel-only]}
@@ -140,18 +141,25 @@ pairs=$(awk -F'\t' '
 [ -n "$pairs" ] || exit 0
 
 # Injectivity check: one atom may not map to two different atoms of the same
-# partner compound, unless that partner compound occurs more than once in the
-# reaction (its copies are indistinguishable in this format). Multiplicity is
-# read from the MOL blocks RDT wrote -- from_species/to_species list each
-# compound once regardless of stoichiometry.
+# partner compound. Pairs touching a compound that occurs more than once in the
+# reaction are exempt in BOTH directions: its copies share one label set in this
+# format, so a single label legitimately has a partner in each copy. In
+# H2O + PPi -> 2 Pi, two PPi oxygens both map to Pi:O#3 (one per Pi copy), which
+# looks non-injective from the Pi side although PPi itself is unique. (The
+# 2026-12-05 version exempted only the partner side and silently dropped ~1,650
+# such reactions, rxn00001 included.) Multiplicity is read from the MOL blocks
+# RDT wrote -- from_species/to_species list each compound once regardless of
+# stoichiometry. Rebuild_AtomMappings_from_raw.py re-checks the assembled file
+# with stoichiometric multiplicity from reaction_*.json.
 multi=$(sort mol_species.txt | uniq -d | tr '\n' ' ')
 degenerate=$(echo "$pairs" | awk -F'=' -v multi="$multi" '
     BEGIN { n = split(multi, m, " "); for (k = 1; k <= n; k++) M[m[k]] = 1 }
     {
         a = $1; b = $2
         split(a, A, ":"); split(b, B, ":")
-        if (!(B[1] in M)) { key = a SUBSEP B[1]; if ((key in L) && L[key] != b) bad = 1; L[key] = b }
-        if (!(A[1] in M)) { key = b SUBSEP A[1]; if ((key in R) && R[key] != a) bad = 1; R[key] = a }
+        if ((A[1] in M) || (B[1] in M)) next
+        key = a SUBSEP B[1]; if ((key in L) && L[key] != b) bad = 1; L[key] = b
+        key = b SUBSEP A[1]; if ((key in R) && R[key] != a) bad = 1; R[key] = a
     }
     END { print (bad ? "yes" : "no") }')
 if [ "$degenerate" = "yes" ]; then

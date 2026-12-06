@@ -266,6 +266,11 @@ equivalence-set and multiplicity allowances. Quote the table above.
 
 Fixes:
 
+- `run_rdt_aam_pairing.sh` (2026-12-05): the per-reaction degeneracy exemption now
+  covers a compound occurring more than once in the reaction in BOTH directions;
+  the first version exempted only the partner side and silently dropped ~1,650
+  reactions, rxn00001 (H2O + PPi -> 2 Pi) included.
+
 - `Scripts/Structures/RDT/run_rdt_aam_pairing.sh` is the corrected, tracked
   runner (AAM pairing, labels read from line `$rdt_line`, per-reaction
   degeneracy rejection). `--relabel-only` re-derives `mapping.txt` from a
