@@ -251,18 +251,26 @@ alanine ⇌ pyruvate + glutamate): 2-oxoglutarate C#1 is mapped to all three
 pyruvate carbons.
 
 Scale, defined as **reactions failing the injectivity check below** (all
-elements, equivalence sets compared as units, stoichiometric multiplicity
-allowed), measured on raw `all_mapping.txt`:
+elements, equivalence sets compared as units, pairs touching a multi-copy
+compound exempt), measured on raw `all_mapping.txt` (2026-12-06):
 
 | raw file | reactions failing | fraction |
 |---|---:|---:|
-| v2.1.0 | 596 / 32,378 | 1.84% |
-| 2026-11 reruns (`origin/dev` at `a9189ce6`) | 22,108 / 30,946 | 71.44% |
+| v2.1.0 | 4 / 32,378 | 0.01% |
+| 2026-12 regeneration (relabel + RDT rerun) | 4 / 32,827 | 0.01% |
+| 2026-11 reruns (`origin/dev` at `a9189ce6`) | 21,616 / 30,946 | 69.85% |
+
+The 4 residual reactions (rxn08479, rxn28597, rxn28598, rxn60760) are
+single-compound membrane transports whose two compartmental copies share
+labels; they are the same in both good files.
 
 Other counts circulating for the same defect measure different things: 59%
 counts carbon only, ignores set-notation rows and reads the filtered
-`all_mapping_no_problem.txt`; 75% counts all elements without the
-equivalence-set and multiplicity allowances. Quote the table above.
+`all_mapping_no_problem.txt`; 75% counts all elements without any allowance;
+71.44% (and 1.84% for v2.1.0, 4.69% for the 2026-12 regeneration) used an
+earlier allowance that exempted only the partner's multiplicity and so also
+flagged correct multi-copy reactions such as urea-1-carboxylate -> 2 CO2.
+Quote the table above.
 
 Fixes:
 
@@ -281,10 +289,12 @@ Fixes:
   `unite_and_filter_mappings.sh` only — that script's filtering is superseded
   by `Rebuild_AtomMappings_from_raw.py`).
 - `Rebuild_AtomMappings_from_raw.py` checks injectivity per reaction,
-  allowing for equivalence sets and stoichiometric multiplicity, and
-  **refuses to write output** if more than 10% of reactions fail (default
-  `--max-degenerate-fraction 0.10`; v2.1.0 sits at 1.84%, the defect at
-  71.44%).
+  treating equivalence sets as units and exempting pairs that touch a
+  multi-copy compound (both directions, matching the runner; fixed
+  2026-12-06 after the partner-only allowance flagged ~730 correct
+  reactions), and **refuses to write output** if more than 5% of reactions
+  fail (default `--max-degenerate-fraction 0.05`; v2.1.0 and the 2026-12
+  regeneration sit at 0.01%, the defect at 69.85%).
 
 Injectivity cannot detect a mislabelling that happens to be a consistent
 permutation (about half of the November reactions that pass it are still
@@ -318,7 +328,7 @@ reactions whose structures did not change.
     4. Rerun `Scripts/Structures/Rebuild_AtomMappings_from_raw.py` to
        produce `all_mapping_no_problem.txt` + `rxns_no_problems.txt` from
        the raw file. It exits without writing if the injectivity check fails
-       on more than 10% of reactions.
+       on more than 5% of reactions.
     5. Validate before ingesting: decode a reaction panel independently
        and diff carbon rows against the previous mappings for reactions whose
        compound structures did not change. Large unexplained churn is a red

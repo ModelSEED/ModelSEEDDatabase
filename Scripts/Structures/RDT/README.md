@@ -65,7 +65,7 @@ ls -d reaction_intermediates/rxn* | xargs -P 16 -I{} bash $RDT/run_rdt_aam_pairi
 # 2. assemble the raw file
 bash $RDT/assemble_mappings.sh reaction_intermediates /path/to/ModelSEEDDatabase/Biochemistry/Structures/AtomMappings/all_mapping.txt
 
-# 3. filter + injectivity check (refuses to write if >10% of reactions fail)
+# 3. filter + injectivity check (refuses to write if >5% of reactions fail)
 cd /path/to/ModelSEEDDatabase/Scripts/Structures
 python3 Rebuild_AtomMappings_from_raw.py
 

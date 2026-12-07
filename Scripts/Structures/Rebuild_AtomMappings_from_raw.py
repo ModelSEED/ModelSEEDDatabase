@@ -115,25 +115,31 @@ because the mislabelling never produces chains or orphans.
 
 After rows are collected, each reaction is checked for injectivity per
 element: an endpoint (single atom, or an equivalence set compared as a unit)
-may map to at most ``set_size x multiplicity`` distinct endpoints of a given
-partner compound, where multiplicity is that partner's |coefficient| in
-``reaction_*.json``. Offending pairs are dropped and the reaction is
+may map to at most ``set_size`` distinct endpoints of a given partner
+compound. Pairs touching any compound whose |coefficient| in
+``reaction_*.json`` exceeds 1 are exempt, in both directions (see
+``degenerate_pairs``). Offending pairs are dropped and the reaction is
 downgraded to ``salvaged``.
 
-Failure rates under exactly this rule, on the raw file:
+Failure rates under exactly this rule, on the raw file (re-measured
+2026-12-06):
 
-  ===================  ======================  ========
-  raw all_mapping.txt  reactions failing       fraction
-  ===================  ======================  ========
-  v2.1.0               596 / 32,378            1.84%
-  2026-11 reruns       22,108 / 30,946         71.44%
-  ===================  ======================  ========
+  ==========================  ======================  ========
+  raw all_mapping.txt         reactions failing       fraction
+  ==========================  ======================  ========
+  v2.1.0                      4 / 32,378              0.01%
+  2026-12 relabel (fixed)     4 / 32,776              0.01%
+  2026-11 reruns              21,616 / 30,946         69.85%
+  ==========================  ======================  ========
 
-(v2.1.0 without the multiplicity allowance: 2.03%.) The v2.1.0 residue is
-mostly left over from positional pairing, e.g. rxn00069 mapping glutamate
-N#1 to both glutamine nitrogens.
+The 4 residual reactions are the same in both good files: rxn08479,
+rxn28597, rxn28598 and rxn60760, transports of one compound across a
+membrane with coefficient 1 per side, where the two compartmental copies
+share labels. The earlier allowance (partner multiplicity only) measured
+1.84% on v2.1.0 because it flagged correct reactions like urea-1-carboxylate
+-> 2 CO2, not because v2.1.0 was 2% wrong.
 
-If more than ``MAX_DEGENERATE_FRACTION`` (default 10%) of reactions fail, the
+If more than ``MAX_DEGENERATE_FRACTION`` (default 5%) of reactions fail, the
 script exits **without writing any output**: a failure rate that high means
 the raw file was assembled wrongly and must be regenerated, not filtered.
 
@@ -163,7 +169,7 @@ if __name__ == "__main__":
     _parser.add_argument(
         '--max-degenerate-fraction', type=float, default=None,
         help='fail without writing output if more than this fraction of '
-             'reactions fails the injectivity check (default 0.10)')
+             'reactions fails the injectivity check (default 0.05)')
     _ARGS = _parser.parse_args()
 else:
     _ARGS = None
@@ -189,12 +195,12 @@ ATOM = re.compile(r'^cpd\d{5}:([A-Za-z]{1,2})#\d+$')
 
 # Fraction of reactions allowed to fail the injectivity check before the
 # script refuses to write output. Measured on raw all_mapping.txt with this
-# script's own check (all elements, equivalence sets as units, stoichiometric
-# multiplicity allowed): v2.1.0 fails 1.84% (596 / 32,378), mostly residue of
-# positional pairing; the mislabelled 2026-11 file fails 71.44%
-# (22,108 / 30,946). 10% sits well clear of both. Overridable with
+# script's own check (all elements, equivalence sets as units, multi-copy
+# compounds exempt): v2.1.0 and the fixed 2026-12 relabel both fail 0.01%
+# (4 transports); the mislabelled 2026-11 file fails 69.85%
+# (21,616 / 30,946). 5% sits far from both. Overridable with
 # --max-degenerate-fraction.
-MAX_DEGENERATE_FRACTION = 0.10
+MAX_DEGENERATE_FRACTION = 0.05
 if _ARGS is not None and _ARGS.max_degenerate_fraction is not None:
     MAX_DEGENERATE_FRACTION = _ARGS.max_degenerate_fraction
 
@@ -282,11 +288,20 @@ def degenerate_pairs(pairs, multiplicity):
 
     Each endpoint (a single atom or a whole equivalence set, compared as a
     unit) may map to at most ``k`` distinct endpoints of a given partner
-    compound, where ``k`` is the size of the endpoint's own equivalence set
-    times the partner's stoichiometric multiplicity. A unique atom of a
-    compound present once may therefore map to exactly one atom of each
-    partner. Checked in both directions, per element. Returns the set of
-    offending pair strings (every pair touching an over-mapped endpoint).
+    compound, where ``k`` is the size of the endpoint's own equivalence set.
+    Checked in both directions, per element. Returns the set of offending
+    pair strings (every pair touching an over-mapped endpoint).
+
+    Pairs touching a compound with stoichiometric multiplicity > 1 are not
+    checked at all, in either direction. Its copies share one label set in
+    this format, so a label legitimately has one partner per copy, and the
+    sharing shows up on the *other* compound's side: in urea-1-carboxylate ->
+    2 CO2 (rxn00002) the substrate's C#1 and C#2 both map to CO2:C#1, which
+    reads as two partners for CO2:C#1 although the substrate occurs once.
+    (Until 2026-12-06 the allowance used only the partner's multiplicity and
+    flagged ~730 such correct reactions.) This mirrors the per-reaction check
+    in Scripts/Structures/RDT/run_rdt_aam_pairing.sh. The 2026-11 defect is
+    still caught: it mislabels atoms of single-copy compounds.
     """
     fwd, rev = defaultdict(set), defaultdict(set)
     meta = {}
@@ -296,17 +311,17 @@ def degenerate_pairs(pairs, multiplicity):
         cb, eb, nb = _endpoint(b)
         if ea != eb:
             continue
+        if multiplicity.get(ca, 1) > 1 or multiplicity.get(cb, 1) > 1:
+            continue
         fwd[(a, cb)].add(b)
         rev[(b, ca)].add(a)
         meta[a], meta[b] = na, nb
     bad = set()
     for (a, cb), bs in fwd.items():
-        allowed = meta[a] * max(int(multiplicity.get(cb, 1)), 1)
-        if len(bs) > allowed:
+        if len(bs) > meta[a]:
             bad |= {f'{a}={b}' for b in bs}
     for (b, ca), as_ in rev.items():
-        allowed = meta[b] * max(int(multiplicity.get(ca, 1)), 1)
-        if len(as_) > allowed:
+        if len(as_) > meta[b]:
             bad |= {f'{a}={b}' for a in as_}
     return bad
 
