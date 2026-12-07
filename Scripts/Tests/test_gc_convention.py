@@ -10,7 +10,10 @@ Guards against three classes of silent regression:
 2. **Landmark drift** — a dozen central-metabolism compounds (ATP, NAD,
    glucose, ...) have hardcoded expected ΔG values. These must match to
    ±0.05 kcal/mol. Bigger drift means the pipeline itself changed
-   (different resolver, mean vs lowest, new MolAnalysis inputs, etc.).
+   (different resolver, mean vs lowest, new MolAnalysis inputs, WebGC input
+   structures, the protonation shift at ingest, etc.). Values were last
+   re-captured 2026-12-07 after the neutral-structure WebGC refresh and the
+   Convention A proton shift (see LANDMARKS).
 3. **Convention flip** — water at -37.54 kcal/mol would indicate the DB
    accidentally went back to Convention B (Alberty) instead of Convention A
    (Chris). Explicit assertion catches this.
@@ -50,32 +53,45 @@ ANCHORS = [
     ('cpd00239', 'H2S',   -6.66,     0.0),
 ]
 
-# Central-metabolism landmarks. Values captured 2026-08-07 after the
-# Phase-3 rebuild (mean-of-aliases resolver over regenerated MolAnalysis
-# tables with the 30s cycle-timeout + sentinel-on-timeout patch).
-# Any change here means the pipeline itself moved.
+# Central-metabolism landmarks. Values captured 2026-12-07 from the database at
+# 5e240785, i.e. after the neutral-structure WebGC refresh (374fe9ae: WebGC fed
+# RDKit-uncharged pH-7 structures) and the Convention A proton shift at ingest
+# (e8afc656, guarded by 2325b777 and re-ingested in 0becb2cb):
+#     dGf_record = dGf_GC + 9.5 * (charge_GC - charge_record)
+# applied when GC and record share heavy atoms and dH == dq. NADPH, NADP, CoA and
+# PPi each moved +9.50 (one H+) relative to the 2026-08-07 capture; L-glutamate
+# moved -1.21 net (+8.29 from the neutral-structure refresh, then -9.50 from the
+# shift). The other landmarks did not move. Any further change means the pipeline
+# itself moved: re-derive, explain in the commit, and update here.
 LANDMARKS = [
     # (cpd_id, name,       expected_dg,  expected_dge)
     ('cpd00002', 'ATP',        -673.85,   6.09),
     ('cpd00003', 'NAD',        -529.59,   8.71),
     ('cpd00004', 'NADH',       -524.32,   8.54),
-    ('cpd00005', 'NADPH',      -736.82,   8.52),
-    ('cpd00006', 'NADP',       -742.09,   8.69),
+    ('cpd00005', 'NADPH',      -727.32,   8.52),
+    ('cpd00006', 'NADP',       -732.59,   8.69),
     ('cpd00008', 'ADP',        -465.85,   6.07),
     ('cpd00009', 'Pi',         -261.97,   1.0),
-    ('cpd00010', 'CoA',        -751.99,   6.9),
-    ('cpd00012', 'PPi',        -480.93,   1.0),
+    ('cpd00010', 'CoA',        -742.49,   6.9),
+    ('cpd00012', 'PPi',        -471.43,   1.0),
     ('cpd00020', 'Pyruvate',   -112.69,   0.6),
-    ('cpd00023', 'L-Glutamate',-164.13,   0.75),
+    ('cpd00023', 'L-Glutamate',-165.34,   0.92),
     ('cpd00027', 'D-Glucose',  -218.28,   3.09),
 ]
 
-# Reaction spot-checks — GC value should aggregate consistently from
-# the per-compound values above.
+# Reaction spot-checks -- GC value should aggregate consistently from the
+# per-compound values above. Captured with the landmarks (2026-12-07). PPi
+# hydrolysis moved from +4.18 to -5.32 with the proton shift, now agreeing in sign
+# with eQuilibrator (-4.05); the old positive value was the GC structure's
+# protonation state leaking into the reaction energy. Cysteine desulfhydration
+# moved -11.68 -> -6.53 through L-cysteine alone (cpd00084: -69.95 at the
+# 2026-08-07 capture, -84.60 now, via the November WebGC rerun on the new
+# structures, the neutral-structure refresh and the proton shift); every other
+# participant is an anchor or a landmark above.
 REACTION_LANDMARKS = [
     # (rxn_id, name,           expected_dg, expected_dge)
-    ('rxn00001', 'PPi hydrolysis',         4.18,   2.24),
-    ('rxn00566', 'Cysteine desulfhydration', -11.68, 5.76),
+    ('rxn00001', 'PPi hydrolysis',         -5.32,  2.24),
+    ('rxn00566', 'Cysteine desulfhydration', -6.53, 1.61),
 ]
 
 # Convention A sentinel value that must NOT appear for water. If it does,

@@ -281,13 +281,21 @@ def test_abc_transporters(reactions, abct, report=False):
           f'({100.0 * agree / total:.1f}% agreement)')
     check('the index mostly reproduces the structural ATP-sign rule',
           agree > 0.9 * total, f'{agree}/{total}')
-    check('but it is not unanimous -- some flip outright',
-          disagree > 0, f'{disagree} reactions get the opposite operator')
+    # No ABC transporter gets the opposite operator: where the index and the
+    # structural rule differ, the index calls the reaction reversible instead.
+    # This assertion used to require at least one outright flip; it failed on
+    # every database state since it was written (2b0e5ae9, 2026-09-08: 1414
+    # agree, 0 opposite, 40 reversible, the same today), because the collapsed
+    # formula always leaves ATP hydrolysis with the same sign. Disagreement shows
+    # up as "=" (the knife-edge below), never as a reversed arrow.
+    check('where the index disagrees it calls "=", never the opposite arrow',
+          disagree == 0 and reversible > 0,
+          f'{disagree} opposite, {reversible} reversible')
 
     # The knife-edge: for the typical ABC transporter the substrate cancels in
     # the collapsed formula, leaving plain ATP hydrolysis at -6.54 kcal/mol.
     # ln(Gamma) then lands at -7.18 against a cut of -6.91 -- inside the cut by
-    # 4%. The 94% agreement above is one rounding away from collapsing.
+    # 4%. The 97% agreement above is one rounding away from collapsing.
     near = [s[2] for _, s in clean
             if s[3] in '<>' and abs(s[2]) < 1.15 * RI.LN_GAMMA_THRESHOLD]
     check('most hard calls sit within 15% of the threshold',

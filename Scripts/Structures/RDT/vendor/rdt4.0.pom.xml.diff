@@ -1,0 +1,42 @@
+--- pom.xml	2026-04-05 18:27:50.000000000 +0200
++++ /home/shuss/Documents/Promotion/UniversalRDT/ModelSEED/pom.xml	2026-07-30 11:56:14.123823966 +0200
+@@ -215,7 +215,7 @@
+                     <plugin>
+                         <groupId>org.apache.maven.plugins</groupId>
+                         <artifactId>maven-assembly-plugin</artifactId>
+-                        <version>3.8.1</version>
++                        <version>3.7.1</version>
+                         <configuration>
+                             <descriptorRefs>
+                                 <descriptorRef>jar-with-dependencies</descriptorRef>
+@@ -297,6 +297,30 @@
+                     </systemPropertyVariables>
+                 </configuration>
+             </plugin>
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-assembly-plugin</artifactId>
++                <version>3.7.1</version>
++                <configuration>
++                    <descriptorRefs>
++                        <descriptorRef>jar-with-dependencies</descriptorRef>
++                    </descriptorRefs>
++                    <archive>
++                        <manifest>
++                            <mainClass>com.bioinceptionlabs.aamtool.ReactionDecoder</mainClass>
++                        </manifest>
++                    </archive>
++                </configuration>
++                <executions>
++                    <execution>
++                        <id>make-assembly</id>
++                        <phase>package</phase>
++                        <goals>
++                            <goal>single</goal>
++                        </goals>
++                    </execution>
++                </executions>
++            </plugin>
+         </plugins>
+     </build>
+ </project>
