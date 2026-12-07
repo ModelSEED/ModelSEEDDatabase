@@ -118,7 +118,25 @@ def baseline_present():
             and bool(glob(os.path.join(BASELINE_DIR, 'compound_*.json'))))
 
 
+# Promote_Graded_Direction_to_Canonical.py reads the per-source grades, which are
+# a regenerable by-product and gitignored (Biochemistry/Thermodynamics/
+# SourceGrading/.gitignore). A fresh clone or worktree does not have them, and the
+# pipeline then died with a FileNotFoundError traceback from inside the step.
+SOURCE_GRADES = os.path.join(REPO_ROOT, 'Biochemistry', 'Thermodynamics',
+                             'SourceGrading', 'results', 'thermo_grades',
+                             'source_grades.tsv')
+
+
+def require_source_grades():
+    if not os.path.exists(SOURCE_GRADES):
+        sys.exit('ERROR: ' + os.path.relpath(SOURCE_GRADES, REPO_ROOT) + ' is missing '
+                 '(gitignored, regenerable). Generate it first with\n'
+                 '    python3 Scripts/Thermodynamics/SourceGrading/grade_thermo_sources.py --cv\n'
+                 'or run with --no-run to compare without re-running the pipeline.')
+
+
 def run_pipeline():
+    require_source_grades()
     print(f'Running Thermodynamics pipeline in {THERMO_DIR}...')
     for cmd in PIPELINE:
         print('  $ ' + ' '.join(cmd))
