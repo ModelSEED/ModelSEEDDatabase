@@ -2,6 +2,8 @@
 *.pyc
 Aliases/AraCyc (2).aliases
 .DS_Store
+# macOS AppleDouble metadata (e.g. ._.DS_Store from network or exFAT volumes)
+._*
 *~
 .ipynb_checkpoints
 Correct_MSDB*
@@ -21,3 +23,15 @@ Biochemistry/Structures/ModelSEED/pkas/iupac_*.tsv
 # ..._open.tsv is committed. Regenerate both with
 # Scripts/Thermodynamics/ProtonationEvidence/build_ladder_table.py.
 Biochemistry/Thermodynamics/ProtonationEvidence/literature_ladders.tsv
+
+# RDT build directories. Scripts/Structures/RDT/prepare_local.sh refuses to
+# build inside the repository; these only guard against running the vendored
+# prepareRDT.sh by hand from its own directory.
+Scripts/Structures/RDT/reaction_intermediates/
+Scripts/Structures/RDT/download/
+Scripts/Structures/RDT/generated/
+Scripts/Structures/RDT/results/
+Scripts/Structures/RDT/vendor/reaction_intermediates/
+Scripts/Structures/RDT/vendor/download/
+Scripts/Structures/RDT/vendor/generated/
+Scripts/Structures/RDT/vendor/results/

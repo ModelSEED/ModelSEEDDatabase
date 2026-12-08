@@ -56,8 +56,8 @@ product=product rows that RDT cannot emit even in principle. Sebastian's
 reactions outright; this script kept 4,484 of them.
 
 Recovering the genuine pairs inside a chain requires RDT's AAM numbers,
-which all_mapping.txt no longer carries. That needs a fixed run_rdt.sh
-and a rerun.
+which all_mapping.txt no longer carries. That needs
+Scripts/Structures/RDT/run_rdt_aam_pairing.sh and a rerun.
 
 For the PlantSEED biomass reachability use case this closes six of the
 eight remaining gaps (Biotin, Leucine, Lysine, Phosphopantetheine,
@@ -100,6 +100,58 @@ What this deliberately does NOT do:
     fabricated by chain splitting are gone as a side effect of the
     change above.
 
+Injectivity check
+=================
+
+Added 2026-12-04. Every row passing ``classify_row`` is individually
+well-formed, so row-level checks cannot see a mapping that is wrong as a
+whole. The 2026-11 RDT reruns (b35b2b62, b6fb5f24, f01e904d, 5b64c572) were
+assembled by a runner that read each atom's element and AAM number from a
+running counter instead of the InChI-ordered molfile line, so atoms were
+labelled in molfile order. Every row still looked clean; whole reactions
+were wrong. For rxn00191 the shipped rows mapped 2-oxoglutarate C#1 to all
+three pyruvate carbons. The confidence tag went *up* (7,320 -> 680 salvaged)
+because the mislabelling never produces chains or orphans.
+
+After rows are collected, each reaction is checked for injectivity per
+element: an endpoint (single atom, or an equivalence set compared as a unit)
+may map to at most ``set_size`` distinct endpoints of a given partner
+compound. Pairs touching any compound whose |coefficient| in
+``reaction_*.json`` exceeds 1 are exempt, in both directions (see
+``degenerate_pairs``). Offending pairs are dropped and the reaction is
+downgraded to ``salvaged``.
+
+Failure rates under exactly this rule, on the raw file (re-measured
+2026-12-06):
+
+  ==========================  ======================  ========
+  raw all_mapping.txt         reactions failing       fraction
+  ==========================  ======================  ========
+  v2.1.0                      4 / 32,378              0.01%
+  2026-12 relabel (fixed)     4 / 32,776              0.01%
+  2026-11 reruns              21,616 / 30,946         69.85%
+  ==========================  ======================  ========
+
+The 4 residual reactions are the same in both good files: rxn08479,
+rxn28597, rxn28598 and rxn60760, transports of one compound across a
+membrane with coefficient 1 per side, where the two compartmental copies
+share labels. The earlier allowance (partner multiplicity only) measured
+1.84% on v2.1.0 because it flagged correct reactions like urea-1-carboxylate
+-> 2 CO2, not because v2.1.0 was 2% wrong.
+
+If more than ``MAX_DEGENERATE_FRACTION`` (default 5%) of reactions fail, the
+script exits **without writing any output**: a failure rate that high means
+the raw file was assembled wrongly and must be regenerated, not filtered.
+
+**What this cannot catch.** A mislabelling can also produce a mapping that is
+a consistent one-to-one permutation of the correct one (for example
+rxn33100: C#3->C#9, C#4->C#7 where the true mapping is the identity). On the
+2026-11 data about half of the reactions passing this check were still wrong
+in this way. Injectivity is a smoke detector, not a validator; regeneration
+must be checked against an independent decode of RDT's own output
+(``rdt-forensics/decode_native_aam.py``) on a reaction panel, and against
+the previous mappings for reactions whose structures did not change.
+
 Idempotency
 ===========
 
@@ -111,9 +163,16 @@ what ``Populate_Atom_Mappings.py`` writes into ``reaction_*.json``).
 if __name__ == "__main__":
     # Argument guard -- see "The argument guard" in Scripts/README.md.
     import argparse as _argparse
-    _argparse.ArgumentParser(
+    _parser = _argparse.ArgumentParser(
         description=__doc__,
-        formatter_class=_argparse.RawDescriptionHelpFormatter).parse_args()
+        formatter_class=_argparse.RawDescriptionHelpFormatter)
+    _parser.add_argument(
+        '--max-degenerate-fraction', type=float, default=None,
+        help='fail without writing output if more than this fraction of '
+             'reactions fails the injectivity check (default 0.05)')
+    _ARGS = _parser.parse_args()
+else:
+    _ARGS = None
 
 
 import os
@@ -133,6 +192,17 @@ CONFIDENCE = os.path.join(AM, 'rxns_confidence.tsv')
 EQUIV_TABLE = os.path.join(AM, 'species_equivalence_groups.tsv')
 
 ATOM = re.compile(r'^cpd\d{5}:([A-Za-z]{1,2})#\d+$')
+
+# Fraction of reactions allowed to fail the injectivity check before the
+# script refuses to write output. Measured on raw all_mapping.txt with this
+# script's own check (all elements, equivalence sets as units, multi-copy
+# compounds exempt): v2.1.0 and the fixed 2026-12 relabel both fail 0.01%
+# (4 transports); the mislabelled 2026-11 file fails 69.85%
+# (21,616 / 30,946). 5% sits far from both. Overridable with
+# --max-degenerate-fraction.
+MAX_DEGENERATE_FRACTION = 0.05
+if _ARGS is not None and _ARGS.max_degenerate_fraction is not None:
+    MAX_DEGENERATE_FRACTION = _ARGS.max_degenerate_fraction
 
 
 def load_equivalence_map(path):
@@ -178,6 +248,84 @@ def rewrite_atom_ref(atom_ref, equiv_map):
     return f'{cpd}:{set_str}'
 
 
+def load_multiplicity(repo):
+    """Return {rxn_id: {cpd_id: max |coefficient|}} from Biochemistry/reaction_*.json.
+
+    The row format names a compound, not a molecule instance, so a compound
+    with |coefficient| > 1 legitimately has each atom mapped to the matching
+    atom of every copy (2 Pi: one PPi oxygen to O#k of "both" phosphates).
+    The injectivity check allows that many partners. Reactions absent from the
+    JSON default to multiplicity 1 for every compound.
+    """
+    import glob
+    import json
+    out = {}
+    for path in sorted(glob.glob(os.path.join(repo, 'Biochemistry', 'reaction_*.json'))):
+        with open(path) as fh:
+            data = json.load(fh)
+        rows = data.values() if isinstance(data, dict) else data
+        for r in rows:
+            if not isinstance(r, dict) or 'id' not in r:
+                continue
+            m = {}
+            for s in r.get('stoichiometry') or []:
+                cpd = s.get('compound')
+                if cpd:
+                    m[cpd] = max(m.get(cpd, 0), abs(float(s.get('coefficient', 1))))
+            out[r['id']] = m
+    return out
+
+
+def _endpoint(ref):
+    """Split ``cpdX:E#N`` or ``cpdX:(E#N;E#M)`` into (cpd, element, n_atoms)."""
+    cpd, atoms = ref.split(':', 1)
+    members = atoms.strip('()').split(';')
+    return cpd, members[0].split('#')[0], len(members)
+
+
+def degenerate_pairs(pairs, multiplicity):
+    """Pairs that map one endpoint to more partner endpoints than allowed.
+
+    Each endpoint (a single atom or a whole equivalence set, compared as a
+    unit) may map to at most ``k`` distinct endpoints of a given partner
+    compound, where ``k`` is the size of the endpoint's own equivalence set.
+    Checked in both directions, per element. Returns the set of offending
+    pair strings (every pair touching an over-mapped endpoint).
+
+    Pairs touching a compound with stoichiometric multiplicity > 1 are not
+    checked at all, in either direction. Its copies share one label set in
+    this format, so a label legitimately has one partner per copy, and the
+    sharing shows up on the *other* compound's side: in urea-1-carboxylate ->
+    2 CO2 (rxn00002) the substrate's C#1 and C#2 both map to CO2:C#1, which
+    reads as two partners for CO2:C#1 although the substrate occurs once.
+    (Until 2026-12-06 the allowance used only the partner's multiplicity and
+    flagged ~730 such correct reactions.) This mirrors the per-reaction check
+    in Scripts/Structures/RDT/run_rdt_aam_pairing.sh. The 2026-11 defect is
+    still caught: it mislabels atoms of single-copy compounds.
+    """
+    fwd, rev = defaultdict(set), defaultdict(set)
+    meta = {}
+    for pair in pairs:
+        a, b = pair.split('=', 1)
+        ca, ea, na = _endpoint(a)
+        cb, eb, nb = _endpoint(b)
+        if ea != eb:
+            continue
+        if multiplicity.get(ca, 1) > 1 or multiplicity.get(cb, 1) > 1:
+            continue
+        fwd[(a, cb)].add(b)
+        rev[(b, ca)].add(a)
+        meta[a], meta[b] = na, nb
+    bad = set()
+    for (a, cb), bs in fwd.items():
+        if len(bs) > meta[a]:
+            bad |= {f'{a}={b}' for b in bs}
+    for (b, ca), as_ in rev.items():
+        if len(as_) > meta[b]:
+            bad |= {f'{a}={b}' for a in as_}
+    return bad
+
+
 def classify_row(body):
     """Return (list_of_pair_strings, is_clean_row) for one raw row body.
 
@@ -219,8 +367,10 @@ def classify_row(body):
     # writeup for the rxn00010 worked example.
     #
     # Recovering the genuine pairs inside a chain needs the AAM numbers,
-    # which are absent from all_mapping.txt -- that requires a fixed
-    # run_rdt.sh and an RDT rerun, not a smarter filter here.
+    # which are absent from all_mapping.txt.
+    # Scripts/Structures/RDT/run_rdt_aam_pairing.sh pairs by AAM number and
+    # never emits chains; this branch only fires on raw files from the
+    # positional upstream run_rdt.sh.
     return [], False
 
 
@@ -271,6 +421,31 @@ def main():
                 new_a = rewrite_atom_ref(a, equiv_map)
                 new_b = rewrite_atom_ref(b, equiv_map)
                 per_rxn[rxn].add(f'{new_a}={new_b}')
+
+    # Injectivity check -- see "Injectivity check" in the module docstring.
+    multiplicity = load_multiplicity(REPO)
+    degenerate_rxns = []
+    n_degenerate_pairs = 0
+    for rxn in sorted(per_rxn):
+        bad = degenerate_pairs(per_rxn[rxn], multiplicity.get(rxn, {}))
+        if bad:
+            degenerate_rxns.append(rxn)
+            n_degenerate_pairs += len(bad)
+            per_rxn[rxn] -= bad
+            salvaged.add(rxn)
+    frac = len(degenerate_rxns) / max(len(per_rxn), 1)
+    print(f'Injectivity check: {len(degenerate_rxns):,} of {len(per_rxn):,} reactions '
+          f'({frac:.2%}) map an atom to more atoms of one partner than its equivalence '
+          f'class allows; {n_degenerate_pairs:,} such pairs dropped, reactions downgraded '
+          f'to salvaged')
+    if degenerate_rxns:
+        print(f'  first: {", ".join(degenerate_rxns[:10])}')
+    if frac > MAX_DEGENERATE_FRACTION:
+        sys.exit(f'Injectivity check failed: {frac:.2%} of reactions are degenerate, above '
+                 f'--max-degenerate-fraction {MAX_DEGENERATE_FRACTION:.2%}. This is the '
+                 f'signature of a mislabelling bug upstream of this script (2026-11 '
+                 f'runner), not of RDT; fix the raw file rather than filtering it. '
+                 f'No output files were written.')
 
     n_out_rows = 0
     n_out_rxns = 0
