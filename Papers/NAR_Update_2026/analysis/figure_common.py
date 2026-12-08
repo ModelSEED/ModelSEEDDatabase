@@ -53,10 +53,15 @@ def _live_rows(rows, col="is_obsolete"):
 
 
 def save(fig, name):
-    """Write one figure to ../figures/<name>.pdf and report the path."""
+    """Write one figure to ../figures/<name>.pdf and report the path.
+
+    Also writes a 300 dpi PNG next to the PDF for release pages (GitHub
+    release bodies and RELEASES/*.md cannot render PDFs inline).
+    """
     FIGDIR.mkdir(parents=True, exist_ok=True)
     out = FIGDIR / name
     fig.savefig(out, format="pdf")
+    fig.savefig(out.with_suffix(".png"), format="png", dpi=300)
     plt.close(fig)
     print(f"wrote {out}")
 
